@@ -45,9 +45,8 @@ async function executeCommand(command, { cwd = process.cwd(), env = commandEnvir
   for (const [name, value] of Object.entries({ timeoutMs, testTimeoutMs })) {
     if (value !== undefined && (integer(value, name) > 2147483647)) throw new TypeError(`${name} must be <= 2147483647`);
   }
-  const posix = ['linux', 'darwin'].includes(process.platform);
-  const managedGroup = posix && (signal !== undefined || nodeTest || playwrightTest || timeoutMs !== undefined);
-  if ((nodeTest || playwrightTest || timeoutMs !== undefined) && !posix) throw new Error('Verified timeout execution requires owned process groups on Linux or macOS');
+  const managedGroup = process.platform === 'linux';
+  if ((nodeTest || playwrightTest || timeoutMs !== undefined) && !managedGroup) throw new Error('Verified timeout execution requires Linux process groups');
   signal?.throwIfAborted();
   let directory;
   let report;

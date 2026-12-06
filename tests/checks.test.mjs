@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile, mkdir, rename, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -259,16 +258,6 @@ for (const provider of ['v8', 'python']) test(`${provider} coverage survives a c
   assert.equal(renamed.cached, 0, 'coverage with obsolete reporting paths must be recollected');
   assert.equal(JSON.parse(await readFile(recordFile, 'utf8')).key, record.key, 'reporting paths do not enter validity');
 });
-
-test('checks CLI supports Darwin and honors its explicit worker limit', async t => {
-  const root = await project(t, {});
-  const command = [process.execPath, '-e', "const fs=require('node:fs');fs.writeFileSync('active','',{flag:'wx'});setTimeout(()=>fs.unlinkSync('active'),100)"];
-  await writeFile(join(root, 'checks.json'), JSON.stringify({ checks: { first: { command }, second: { command } }, targets: { default: ['first', 'second'] } }));
-  const result = spawnSync(process.execPath, ['--import', "data:text/javascript,Object.defineProperty(process,'platform',{value:'darwin'})", new URL('../bin/project-checks.mjs', import.meta.url).pathname,
-    'checks', '--config', join(root, 'checks.json'), '--workers', '1'], { cwd: root, encoding: 'utf8' });
-  assert.equal(result.status, 0, result.stderr + result.stdout);
-});
-
 
 test('Playwright focused uncached checks and snapshot updates preserve every selected file', async t => {
   const root = await project(t, { 'test/member.spec.mjs': '', 'test/signed-out.spec.mjs': '', 'test/admin.spec.mjs': '' });

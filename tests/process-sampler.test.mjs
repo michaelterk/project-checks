@@ -44,7 +44,7 @@ test('unreadable or malformed states do not report a false runnable zero', () =>
 });
 
 test('unowned and unsupported environments are unavailable without scanning other processes', () => {
-  assert.equal(createProcessSampler({ platform: 'darwin', read: () => { throw new Error('must not read'); } })(), null);
+  assert.equal(createProcessSampler({ platform: 'win32', read: () => { throw new Error('must not read'); } })(), null);
   const read = path => {
     assert.equal(path, '/proc/self/cgroup');
     return '0::/user.slice/session.scope\n';

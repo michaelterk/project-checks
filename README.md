@@ -857,7 +857,7 @@ Interrupts cancel those calls and stop admission; listeners are removed after
 all default calls drain. An explicit signal remains caller-owned, including
 forwarding it to commands started by custom callbacks.
 
-On Linux and macOS, command cleanup owns an isolated process group. Generic
+On Linux, command cleanup owns an isolated process group. Generic
 shell/npm commands get eight seconds for nested package owners to drain detached
 workers, even if the shell exits first. Forced generic cleanup fails closed;
 it cannot certify the nested workers or start a retry. Other platforms retain
@@ -885,8 +885,8 @@ timed-out parent inherit that timeout. Hook failures without a matching
 timeout cause remain failures without retry. Set `timeoutMs` to bound hung commands
 in any framework; it does not classify ordinary framework failures.
 
-Verified Node execution, Playwright execution, and wall deadlines require Linux
-or macOS. Node attempts retain their two-second termination grace. Termination,
+Verified Node execution, Playwright execution, and wall deadlines require Linux.
+Node attempts retain their two-second termination grace. Termination,
 forced cleanup and quiescence checks cover inherited descendants even after the
 launcher exits. Cleanup completes before admission is released or a retry begins. Unsupported platforms and unconfirmed
 cleanup fail closed. Commands remain responsible for processes they deliberately
@@ -1033,9 +1033,8 @@ All descendants share its aggregate CPU budget, including detached workers.
 Scope cleanup drains remaining descendants on exit or cancellation. Setup
 failures stop the run rather than silently removing the quota.
 
-On macOS, `run` and `checks` use adaptive scheduling without a kernel CPU quota.
-Direct in-process APIs also use scheduling only; their entrypoint must be wrapped
-with `runWithCpuQuota` or `project-checks exec` on Linux to acquire a kernel limit.
+Direct in-process APIs use adaptive scheduling. Wrap their entrypoint with
+`runWithCpuQuota` or `project-checks exec` on Linux to acquire a kernel limit.
 
 The package ships `project-checks.config.json` with its default test and resource
 settings; absent project configuration uses these defaults. Copy that file into
