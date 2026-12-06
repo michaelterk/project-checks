@@ -197,6 +197,9 @@ worker limit. Within that suite the longest file that fits RAM starts first.
 When no ready suite has a timing estimate, the largest ready backlog goes
 first. Tied suites take turns, and tied ready files follow discovery order.
 Uncached commands and framework actions retain their suite scan gate.
+To select this policy with the `checks` CLI, set `"schedule": "file-ready"` in
+the invocation’s root `project-checks.config.json`. The CLI enables adaptive
+startup for this setting. The default schedule is `preflight`.
 `fileReadyOptions` exports this schedule together with `adaptiveStartup: true`
 for callers that support multiple package versions.
 
@@ -385,10 +388,16 @@ directory is always excluded. Validity uses only existence and SHA-256 content
 hashes. File/directory names, root paths, attributes, commands, environment,
 runtime identities and retry settings do not enter the validity key. Directory
 presence has no byte content and is represented by existence with a null hash.
-Suite and test IDs plus the validity fingerprint select the cache record. Passed
-source and runtime variants coexist, so restoring an older shared snapshot cannot
-replace a different variant. Legacy records migrate only when their saved key
-matches the current fingerprint exactly. IDs are not part of content validity.
+Each suite and test file has one passing record. The runner reuses it only when
+its saved fingerprint matches the current inputs and its evidence validates. A
+successful test with a new fingerprint replaces the previous pass. Returning to
+the previous inputs then requires a fresh run. New passes record their completion
+time as Unix epoch milliseconds in `passedAt`. Cache hits preserve that time.
+
+Version 0.12 stored each fingerprint under a separate filename. When upgrading,
+a fresh cache directory starts an empty latest-pass store. Existing 0.12
+fingerprint-named files in a reused directory are inactive and can be removed
+when older runner versions have stopped writing there.
 Broad source folders can still be expensive; use the smallest complete input set.
 
 For per-file reuse after editing a test, explicitly select shared source,
@@ -544,6 +553,7 @@ subprocesses; whole command deadlines use `timeoutMs`.
 | `directoryIgnore` | Packaged JSON folder/file policy | Replaces the complete traversal policy; explicit dependency/output subtrees retain their directories |
 | `ignore` | `.git`, `.test-cache`, `__pycache__` trees | Replaces default root-relative exclusions |
 | `workers` | Automatically tuned CPU/RAM-derived count | Positive integer worker cap |
+| `schedule` | `preflight` | Checks CLI scheduling policy from the root config. Also accepts `ready` and `file-ready`. |
 | `scanConcurrency` | `32` from packaged JSON | Initial adaptive input scanner concurrency; growth can exceed it and pressure can reduce it to one |
 | `inputConcurrency` | Unset; uses `scanConcurrency` | Compatibility startup setting for the same adaptive input scanner |
 | `verificationConcurrency` | `32` from packaged JSON | Positive integer or core multiple (for example `"4N"`) cap on concurrent passing-file validations and, in the final phase, suite input checks |
@@ -994,8 +1004,8 @@ for an exclusive slot; pair each successful acquire with `release()`.
 The other exports are `defineConfig`, `loadConfig`, `runCommand`,
 `cacheKey`, `cacheRecordName`, `detectResources` and `selectConcurrency`.
 `cacheKey(snapshot, unitId)` is the single validity function used by the runner
-and migration tools; `cacheRecordName(suite, unitId, fingerprint)` locates a
-variant. Omitting the fingerprint locates its legacy record for migration.
+and migration tools; `cacheRecordName(suite, unitId)` locates the latest pass for that owner.
+An optional third fingerprint argument remains accepted for existing callers.
 
 ## Development
 

@@ -6,7 +6,7 @@ import { command, inputLimit, integer, workerLimit, keys, text } from './util.mj
 import { selectConcurrency } from './resources.mjs';
 import defaultConfig from '../project-checks.config.json' with { type: 'json' };
 
-const options = ['extends', 'root', 'testDirectory', 'pattern', 'files', 'command', 'inputs', 'testInputs', 'inputProjection', 'trustPackageVersions', 'excludeTestsFromInputs', 'ignore', 'directoryIgnore', 'workers', 'scanConcurrency', 'inputConcurrency', 'verificationConcurrency', 'memoryMiB', 'resources', 'cache', 'cacheDirectory', 'suite', 'env', 'testFixtureInputs', 'signal', 'logger', 'stdio', 'retryTimeouts', 'retryTimeoutMs', 'timeoutMs', 'subprocessTimeoutMs', 'admission', 'snapshotContext', 'diagnostics', 'progress', 'durationHints', 'initialDurations', 'select', 'setup', 'filters', 'engine', 'coverage', 'frameworkArgs', 'normalizeNpmEnvironment', 'failureExclusions'];
+const options = ['extends', 'schedule', 'root', 'testDirectory', 'pattern', 'files', 'command', 'inputs', 'testInputs', 'inputProjection', 'trustPackageVersions', 'excludeTestsFromInputs', 'ignore', 'directoryIgnore', 'workers', 'scanConcurrency', 'inputConcurrency', 'verificationConcurrency', 'memoryMiB', 'resources', 'cache', 'cacheDirectory', 'suite', 'env', 'testFixtureInputs', 'signal', 'logger', 'stdio', 'retryTimeouts', 'retryTimeoutMs', 'timeoutMs', 'subprocessTimeoutMs', 'admission', 'snapshotContext', 'diagnostics', 'progress', 'durationHints', 'initialDurations', 'select', 'setup', 'filters', 'engine', 'coverage', 'frameworkArgs', 'normalizeNpmEnvironment', 'failureExclusions'];
 export const defaultDirectoryIgnore = defaultConfig.directoryIgnore;
 export const defaultIgnore = defaultConfig.ignore;
 
@@ -25,6 +25,9 @@ function testId(id) {
 
 export function defineConfig(config) {
   keys(config, [...options, 'compilation'], 'config');
+  if (config.schedule !== undefined && !['preflight', 'ready', 'file-ready'].includes(config.schedule)) {
+    throw new TypeError('schedule must be preflight, ready or file-ready');
+  }
   if (config.compilation !== undefined) {
     keys(config.compilation, ['machineType', 'executor'], 'compilation');
     if (config.compilation.executor !== undefined && !['local', 'batch'].includes(config.compilation.executor)) {

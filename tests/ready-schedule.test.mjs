@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -338,5 +340,27 @@ test('file-ready scan-only reports misses without setting up or executing a fixt
   } finally {
     if (previous === undefined) delete process.env.PROJECT_CHECKS_SCAN_ONLY;
     else process.env.PROJECT_CHECKS_SCAN_ONLY = previous;
+  }
+});
+
+test('checks CLI honors the ready schedule in project JSON', async t => {
+  const root = await temporary(t);
+  const cli = fileURLToPath(new URL('../bin/project-checks.mjs', import.meta.url));
+  await put(root, 'test/a.test.mjs', '');
+  await put(root, 'suite.json', JSON.stringify({ inputs: [], coverage: false }));
+  await put(root, 'checks.json', JSON.stringify({
+    checks: {
+      first: { config: 'suite.json' },
+      build: { command: [process.execPath, '-e', ''], dependsOn: ['first'] },
+      last: { config: 'suite.json', dependsOn: ['build'] },
+    },
+    targets: { default: ['last'] },
+  }));
+  for (const schedule of ['ready', 'file-ready']) {
+    await put(root, 'project-checks.config.json', JSON.stringify({ schedule }));
+    const result = spawnSync(process.execPath, [cli, 'checks', '--config', 'checks.json', '--workers', '1'], {
+      cwd: root, encoding: 'utf8', timeout: 15000,
+    });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
   }
 });

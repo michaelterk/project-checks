@@ -1,8 +1,8 @@
 import { batchValidationSnapshots } from './validation-snapshots.mjs';
 import { withProcessSignal } from './cancellation.mjs';
 import { profileJsonRead, profileScanUnit, profileStage } from './scan-profile.mjs';
-import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { savePassingRecord, validPass } from './passing-record.mjs';
+import { mkdir, readFile } from 'node:fs/promises';
 import { isAbsolute, join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { command, digest, inputLimit, integer, workerLimit, keys, object, text } from './util.mjs';
@@ -35,10 +35,10 @@ export async function scanCacheJobs(operations, resources, concurrency = default
   } finally { clearInterval(timer); await complete; }
 }
 
-// Routing retains validity variants; neither identifier enters the validity key.
+// Each suite/file owns one pass; the record itself binds the exact input fingerprint.
 export function cacheRecordName(suite, unitId, fingerprint) {
   if (fingerprint !== undefined) text(fingerprint, 'cache fingerprint');
-  return `${digest(`${suite}\0${unitId}${fingerprint === undefined ? '' : `\0${fingerprint}`}`)}.json`;
+  return `${digest(`${suite}\0${unitId}`)}.json`;
 }
 
 // Snapshots contain only digests of file existence and content.
@@ -138,33 +138,19 @@ async function runUnits({ cacheDirectory, suite = 'tests', units, snapshot, work
     filename: undefined,
     expected: initialSnapshot ? undefined : cacheKey(before, unit.id), cached: false,
   }));
-  async function saveRecord(filename, value, publish = () => true) {
-    const temporary = `${filename}.${process.pid}.${randomUUID()}.tmp`;
-    try {
-      await writeFile(temporary, JSON.stringify(value), { mode: 0o600, flag: 'wx' });
-      signal?.throwIfAborted();
-      if (publish()) await rename(temporary, filename);
-    } finally { await rm(temporary, { force: true }); }
-  }
-  async function scanUnit(index, read = filename => readFile(filename, 'utf8')) {
+  async function scanUnit(index) {
     signal?.throwIfAborted();
     const entry = plan[index];
-    let cached, legacy = false;
-    const readRecord = filename => profileJsonRead(() => scanner.run(() => read(filename, signal), { priority: true }), { file: units[index].id });
-    try { cached = await readRecord(entry.filename); }
-    catch (error) {
-      if (error.code === 'ENOENT') {
-        try {
-          cached = await readRecord(join(cacheDirectory, cacheRecordName(suite, units[index].id)));
-          legacy = true;
-        } catch (failure) { if (failure.code !== 'ENOENT' && !(failure instanceof SyntaxError)) throw failure; }
-      } else if (!(error instanceof SyntaxError)) throw error;
+    let cached;
+    try {
+      cached = await profileJsonRead(() => scanner.run(() => readFile(entry.filename, 'utf8'), { priority: true }), { file: units[index].id });
+    } catch (error) {
+      if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
     }
     signal?.throwIfAborted();
-    entry.cached = cached?.key === entry.expected && cached?.passed === true;
-    if (entry.cached && legacy) await saveRecord(entry.filename, cached);
+    entry.cached = validPass(cached) && cached.key === entry.expected;
     if (entry.cached && restoreEvidence) entry.evidence = cached.evidence;
-    if (!entry.cached) await rm(entry.filename, { force: true });
+    // A miss never invalidates the preceding pass or a concurrent publisher.
   }
   async function restoreUnit(index) {
     const entry = plan[index];
@@ -196,10 +182,6 @@ async function runUnits({ cacheDirectory, suite = 'tests', units, snapshot, work
         }
         entry.cached = restored;
       }
-      if (!entry.cached) await rm(entry.filename, { force: true });
-    } catch (error) {
-      await rm(entry.filename, { force: true });
-      throw error;
     } finally {
       delete entry.evidence;
       releaseRestoration?.();
@@ -228,6 +210,7 @@ async function runUnits({ cacheDirectory, suite = 'tests', units, snapshot, work
         timedOut = true;
         ordinaryFailure ||= outcome.ordinaryFailure;
       } });
+      const passedAt = Date.now();
       integer(status, 'execute exit code', 0);
       signal?.throwIfAborted();
       // A timeout is never a pass, even if a custom adapter returns zero.
@@ -260,7 +243,8 @@ async function runUnits({ cacheDirectory, suite = 'tests', units, snapshot, work
           signal?.throwIfAborted();
         }
         if (cache) {
-          await saveRecord(filename, { key: expected, passed: true, ...(saveEvidence ? { evidence } : {}) }, () => !changedUnits.has(unit.id));
+          await savePassingRecord(filename, { key: expected, passed: true, passedAt, ...(saveEvidence ? { evidence } : {}) },
+            signal, () => !changedUnits.has(unit.id));
         }
         finished = true;
       };
@@ -290,7 +274,7 @@ async function runUnits({ cacheDirectory, suite = 'tests', units, snapshot, work
           plan[index].expected = cacheKey(before, unit.id);
         }
         if (!cache) return;
-        plan[index].filename = join(cacheDirectory, cacheRecordName(suite, unit.id, plan[index].expected));
+        plan[index].filename = join(cacheDirectory, cacheRecordName(suite, unit.id));
         stage = 'cache comparison';
         await scanUnit(index);
         if (restoreEvidence) {

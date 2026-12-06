@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { createDiagnostics, loadConfig, loadChecks, runChecks, reportCoverage, runTests, runWithCpuQuota, selectConcurrency } from '../src/index.mjs';
+import { createDiagnostics, fileReadyOptions, loadConfig, loadChecks, runChecks, reportCoverage, runTests, runWithCpuQuota, selectConcurrency } from '../src/index.mjs';
 
 import { hasCpuQuota, quotaCpus } from '../src/cpu-quota.mjs';
 import { profileSummary } from '../src/scan-profile.mjs';
@@ -113,7 +113,14 @@ try {
       if (showDashboard) recorder = await createDashboardRecorder({ root: dashboardRoot, target: target ?? action, suites });
       if (showDiagnostics || showDashboard) diagnostics = createDiagnostics({ suites, onEvent: recorder?.event });
       const failureExclusions = recorder?.failureExclusions;
-      const result = action === 'checks' ? await runChecks(definitions, { resources: config.resources, workers: overrides.workers, scanConcurrency: explicit.has('scanConcurrency') ? config.scanConcurrency : undefined, inputConcurrency: explicit.has('inputConcurrency') ? config.inputConcurrency : undefined, verificationConcurrency: config.verificationConcurrency, signal: controller.signal, diagnostics, failureExclusions }) : await runTests({ ...config, signal: controller.signal, failureExclusions, ...(diagnostics ? { diagnostics } : {}) });
+      const result = action === 'checks' ? await runChecks(definitions, {
+        ...(config.schedule === 'file-ready' ? fileReadyOptions : { schedule: config.schedule }),
+        resources: config.resources, workers: overrides.workers,
+        scanConcurrency: explicit.has('scanConcurrency') ? config.scanConcurrency : undefined,
+        inputConcurrency: explicit.has('inputConcurrency') ? config.inputConcurrency : undefined,
+        verificationConcurrency: config.verificationConcurrency,
+        signal: controller.signal, diagnostics, failureExclusions,
+      }) : await runTests({ ...config, signal: controller.signal, failureExclusions, ...(diagnostics ? { diagnostics } : {}) });
       process.exitCode = result.exitCode;
     }
   }

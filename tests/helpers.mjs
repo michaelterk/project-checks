@@ -17,10 +17,14 @@ export async function put(root, name, value) {
 }
 
 export async function cachedRecord(directory, suite, id) {
-  for (const filename of await readdir(directory)) {
-    if (!/^[0-9a-f]{64}\.json$/.test(filename)) continue;
-    const record = JSON.parse(await readFile(join(directory, filename), 'utf8'));
-    if (typeof record.key === 'string' && filename === cacheRecordName(suite, id, record.key)) return record;
+  try {
+    return JSON.parse(await readFile(join(directory, cacheRecordName(suite, id)), 'utf8'));
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    throw new Error(`Missing passing record for ${suite}/${id}`, { cause: error });
   }
-  throw new Error(`Missing passing record for ${suite}/${id}`);
+}
+
+export async function passingRecordNames(directory) {
+  return (await readdir(directory)).filter(name => /^[0-9a-f]{64}\.json$/.test(name));
 }

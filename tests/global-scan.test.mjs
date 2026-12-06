@@ -49,7 +49,7 @@ test('all independent and dependent suites are queued before input scanner cache
     lines.push(line);
   }, error: line => lines.push(line) };
   const assertScanned = () => {
-    assert.equal(reads.size, 120);
+    assert.equal(reads.size, 80);
     assert.equal(active, 0);
     assert.ok(lines.some(line => /CACHE_SCAN: checks \| Will run: 40 \| Will skip: 40 \| Total: 80/.test(line)));
   };

@@ -137,7 +137,7 @@ test('upfront artifact restoration preserves a low-level worker limit without a 
   assert.equal(active, 0);
 });
 
-test('shared artifact replacement during restoration fails before aggregation and removes passing evidence', async t => {
+test('shared artifact replacement during restoration fails before aggregation and forces re-execution', async t => {
   const f = await fixture(t);
   const artifact = f.declaration.files[0];
   await writeFile(artifact, '{"coverage":[1]}');
@@ -168,7 +168,7 @@ test('shared artifact replacement during restoration fails before aggregation an
   assert.deepEqual(JSON.parse(await readFile(aggregate)), { coverage: [2] });
   assert.equal(aggregated, false);
   assert.equal(executed, false);
-  assert.deepEqual(await f.records(), []);
+  assert.equal((await runCachedUnits({ ...f.options, restoreEvidence: () => true })).passed, 1);
 });
 
 test('cache:false validates fresh artifacts without reading or publishing passing records', async t => {
@@ -186,7 +186,7 @@ test('cache:false validates fresh artifacts without reading or publishing passin
   await assert.rejects(runCachedUnits(f.options), /invalid coverage/);
 });
 
-test('invalid callback contracts and artifact failures cannot leave reusable passes', async t => {
+test('invalid declarations cannot publish and failed restoration leaves the last pass intact', async t => {
   const f = await fixture(t);
   await assert.rejects(runCachedUnits({ ...f.options, saveEvidence: undefined }), /supplied together/);
   for (const metadata of [NaN, { missing: undefined }, new Date()]) {
@@ -195,10 +195,9 @@ test('invalid callback contracts and artifact failures cannot leave reusable pas
   }
   await runCachedUnits(f.options);
   await assert.rejects(runCachedUnits({ ...f.options, restoreEvidence: () => 'yes' }), /return a boolean/);
-  assert.deepEqual(await f.records(), []);
-  await runCachedUnits(f.options);
+  assert.equal((await runCachedUnits({ ...f.options, restoreEvidence: () => true })).cached, 1);
   await assert.rejects(runCachedUnits({ ...f.options, restoreEvidence: () => { throw new Error('restore failed'); } }), /restore failed/);
-  assert.deepEqual(await f.records(), []);
+  assert.equal((await runCachedUnits({ ...f.options, restoreEvidence: () => true })).cached, 1);
 });
 
 test('artifact declarations reject directories and symlinks before content reads', async t => {
@@ -410,10 +409,10 @@ test('artifact proof runs before restoration admission and rejects replacement d
   assert.equal(restored, true);
   assert.equal(executed, false);
   assert.equal(pool.active, 0);
-  assert.deepEqual(await f.records(), []);
+  assert.equal((await runCachedUnits({ ...f.options, restoreEvidence: () => true })).passed, 1);
 });
 
-test('abort while waiting after artifact proof preserves another admission owner and removes evidence', async t => {
+test('abort while waiting after artifact proof preserves the admission owner and verified pass', async t => {
   const f = await fixture(t);
   await runCachedUnits(f.options);
   const controller = new AbortController(), reason = new Error('cancel before restoration admission');
@@ -434,5 +433,5 @@ test('abort while waiting after artifact proof preserves another admission owner
   assert.equal(pool.active, 1, 'unacquired cleanup cannot release the unrelated owner');
   pool.release();
   assert.equal(pool.active, 0);
-  assert.deepEqual(await f.records(), []);
+  assert.equal((await runCachedUnits({ ...f.options, restoreEvidence: () => true })).cached, 1);
 });

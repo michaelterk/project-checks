@@ -35,6 +35,8 @@ export interface Logger {
 }
 
 export interface TestConfig {
+  /** Invocation schedule for the checks CLI. Default: preflight. */
+  schedule?: 'preflight' | 'ready' | 'file-ready';
   /** Optional host selection for consumers that offload compilation/checks. */
   compilation?: { machineType?: string; executor?: 'local' | 'batch' };
   /** Explicit current-invocation failure exclusions; never certifies excluded files. */
@@ -238,6 +240,7 @@ export function createFileSnapshot(config?: TestConfig): Promise<FileSnapshot>;
 export function runCachedUnits<T extends TestUnit>(options: CachedUnitsOptions<T>): Promise<RunResult>;
 export function runCommand(command: string[], options?: CommandOptions): Promise<number>;
 export function cacheKey(snapshot: InputSnapshot, unitId: string): string;
+/** Stable address for the latest pass. The optional legacy fingerprint does not affect the address. */
 export function cacheRecordName(suite: string, unitId: string, fingerprint?: string): string;
 export function detectResources(): HostResources;
 export function selectConcurrency(policy?: ResourcePolicy, resources?: HostResources): Concurrency;
