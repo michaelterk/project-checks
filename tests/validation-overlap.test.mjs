@@ -3,7 +3,7 @@ import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { runCachedUnits, runTests } from '../src/index.mjs';
+import { createFileSnapshot, runCachedUnits, runTests } from '../src/index.mjs';
 import { cachedRecord, put, temporary } from './helpers.mjs';
 
 const deferred = () => Promise.withResolvers();
@@ -168,3 +168,52 @@ test('targeted validation latches an added test even if it disappears before fin
   assert.equal(result.inputsChanged, true);
   assert.equal(result.exitCode, 1);
 });
+
+test('targeted validation batches wait for a fresh shared observation and keep per-file work independent',
+  { timeout: 10000 }, async t => {
+    const root = await temporary(t);
+    for (const id of ['first', 'second', 'third']) await put(root, `test/${id}.test.mjs`, '');
+    const path = await put(root, 'common.txt', 'original');
+    const commonStarted = deferred(), releaseCommon = deferred(), releaseFirst = deferred();
+    let commonReads = 0;
+    let firstFinished = false;
+    const snapshot = await createFileSnapshot({ root, inputs: ['common.txt'],
+      inputProjection: async (entries, { kind, id }) => {
+        if (kind === 'common' && ++commonReads === 1) {
+          commonStarted.resolve();
+          await releaseCommon.promise;
+        }
+        if (kind === 'unit' && id === 'test/first.test.mjs') await releaseFirst.promise;
+        return entries;
+      },
+    });
+    try {
+      const first = snapshot.unitSnapshot('test/first.test.mjs').then(result => {
+        firstFinished = true;
+        return result;
+      });
+      await commonStarted.promise;
+      await writeFile(path, 'changed');
+      const added = 'test/added.test.mjs';
+      await put(root, added, '');
+      const second = snapshot.unitSnapshot('test/second.test.mjs');
+      await tick();
+      await tick();
+      const third = snapshot.unitSnapshot('test/third.test.mjs');
+      releaseCommon.resolve();
+      const [secondResult, thirdResult] = await Promise.all([second, third]);
+      assert.equal(commonReads, 2, 'late validations should share their next fresh scan');
+      assert.equal(firstFinished, false);
+      assert.ok(secondResult.files.includes(added));
+      assert.deepEqual(secondResult.files, thirdResult.files);
+      assert.equal(secondResult.common, thirdResult.common);
+      releaseFirst.resolve();
+      const firstResult = await first;
+      assert.ok(!firstResult.files.includes(added));
+      assert.notEqual(firstResult.common, secondResult.common);
+    } finally {
+      releaseCommon.resolve();
+      releaseFirst.resolve();
+      await snapshot.close();
+    }
+  });

@@ -12,7 +12,7 @@ const signal = new AbortController().signal; // Parent cancellation stops the wo
 
 export function createProcessSnapshot(config, context, selectTests, createSnapshot) {
   const descriptor = config[inputProcess];
-  const prepare = async initialInventory => {
+  const prepare = async (initialInventory, { observeCommon } = {}) => {
     const generation = context.inputGeneration?.();
     const inventory = initialInventory ?? await context.discoverInventory(config);
     const files = selectTests(config, inventory);
@@ -44,7 +44,13 @@ export function createProcessSnapshot(config, context, selectTests, createSnapsh
     }, context);
     let common;
     const fixtureGeneration = context.fingerprintRecords();
-    const getCommon = () => common ??= commonSnapshot.prepare(inventory).then(plan => plan.common());
+    const getCommon = () => {
+      if (!common) {
+        common = commonSnapshot.prepare(inventory).then(plan => plan.common());
+        observeCommon?.(common);
+      }
+      return common;
+    };
     const unit = async id => {
       config.signal?.throwIfAborted();
       // Fixture-owned runtime paths stay with their original owner.

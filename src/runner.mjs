@@ -1,4 +1,4 @@
-import { batchValidationSnapshots } from './validation-snapshots.mjs';
+import { batchCommonValidationSnapshots } from './validation-snapshots.mjs';
 import { isDeepStrictEqual } from 'node:util';
 import { createCoverage } from './coverage.mjs';
 import { Admission } from './admission.mjs';
@@ -58,13 +58,17 @@ function fileSnapshot(config, validationContext) {
     result.then(() => pending.delete(result), () => pending.delete(result));
     return result;
   };
-  const unitSnapshot = batchValidationSnapshots(async () => {
+  const unitSnapshot = batchCommonValidationSnapshots(async () => {
     config.signal?.throwIfAborted();
-    const prepared = await validation.prepare();
-    return async id => {
-      if (!prepared.files.includes(id)) throw new Error('Current test-unit discovery changed before validation');
-      await prepared.unit(id);
-      return { common: prepared.value.common, units: { [id]: prepared.value.units[id] }, files: prepared.files };
+    const { promise: common, resolve: observeCommon } = Promise.withResolvers();
+    const prepared = await validation.prepare(undefined, { observeCommon });
+    return {
+      common,
+      read: async id => {
+        if (!prepared.files.includes(id)) throw new Error('Current test-unit discovery changed before validation');
+        await prepared.unit(id);
+        return { common: prepared.value.common, units: { [id]: prepared.value.units[id] }, files: prepared.files };
+      },
     };
   });
   return {

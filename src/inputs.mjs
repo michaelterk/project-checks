@@ -389,7 +389,7 @@ export function createSnapshot(config, context = createSnapshotContext()) {
   }
   // A generation shares path identities only until its queued files finish.
   // Later snapshots rediscover every path and recheck metadata.
-  const prepare = async (initialInventory, { common: suppliedCommon } = {}) => {
+  const prepare = async (initialInventory, { common: suppliedCommon, observeCommon } = {}) => {
     const inventory = initialInventory ?? await context.discoverInventory(config);
     const files = selectTests(config, inventory);
     if (!files.length) throw new Error(`No test files found in ${config.testDirectory}`);
@@ -424,8 +424,14 @@ export function createSnapshot(config, context = createSnapshotContext()) {
       return settled.map(result => result.value);
     };
     const snapshot = { common: '', units: {} };
-    const getCommon = () => common ??= identify(roots, values, inputOptions, excludedFiles)
-      .then(identities => project(roots, identities, 'common'));
+    const getCommon = () => {
+      if (!common) {
+        common = identify(roots, values, inputOptions, excludedFiles)
+          .then(identities => project(roots, identities, 'common'));
+        observeCommon?.(common);
+      }
+      return common;
+    };
     const unit = async id => {
       let stage = 'dependency discovery';
       try {
